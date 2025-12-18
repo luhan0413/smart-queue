@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>SmartQueue 監控儀表板</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --admin: #e74c3c; --bg: #ecf0f1; }
+        body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); margin: 0; padding: 20px; display: flex; justify-content: center; min-height: 100vh; }
+        .container { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 1000px; width: 100%; }
+        
+        .card { background: white; border-radius: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); padding: 25px; overflow: hidden; display: flex; flex-direction: column; }
+        .card-header { border-bottom: 2px solid #f0f0f0; padding-bottom: 15px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
+        h2 { margin: 0; color: var(--primary); font-size: 1.5rem; }
+        
+        /* 輸入框樣式 */
+        input { width: 100%; padding: 12px; margin: 8px 0; border: 2px solid #ddd; border-radius: 8px; box-sizing: border-box; font-size: 1rem; }
+        button { width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; transition: 0.2s; color: white; margin-top: 10px; }
+        .btn-user { background: var(--accent); }
+        .btn-user:hover { background: #2980b9; }
+        
+        /* 儀表板樣式 */
+        .dashboard-stats { display: flex; gap: 10px; margin-bottom: 20px; }
+        .stat-box { flex: 1; background: #f8f9fa; padding: 15px; border-radius: 10px; text-align: center; }
+        .stat-number { font-size: 2rem; font-weight: bold; color: var(--primary); }
+        .stat-label { font-size: 0.8rem; color: #7f8c8d; text-transform: uppercase; }
+        
+        .queue-list { flex-grow: 1; overflow-y: auto; max-height: 400px; }
+        .queue-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid #eee; animation: slideIn 0.3s; }
+        .queue-item:hover { background-color: #f9f9f9; }
+        .q-info strong { display: block; font-size: 1.1rem; color: #2c3e50; }
+        .q-info small { color: #95a5a6; }
+        .btn-call { background: var(--admin); padding: 8px 15px; width: auto; margin: 0; font-size: 0.9rem; }
+        .btn-call:hover { background: #c0392b; }
+
+        .result-box { background: #e8f6f3; color: #16a085; padding: 15px; border-radius: 8px; margin-top: 15px; display: none; text-align: center; }
+        .eta-display { font-size: 0.9rem; color: #d35400; font-weight: bold; margin-top: 5px; }
+
+        @keyframes slideIn { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
+        @media (max-width: 700px) { .container { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- 左側：顧客取號 -->
+    <div class="card">
+        <div class="card-header">
+            <h2>📱 顧客取號 App</h2>
+        </div>
+        <div>
+            <label>您的暱稱</label>
+            <input type="text" id="userId" placeholder="請輸入名字">
+            <button class="btn-user" onclick="takeTicket()">🎟️ 抽取號碼牌</button>
+        </div>
+        <div id="userResult" class="result-box"></div>
+    </div>
+
+    <!-- 右側：管理端儀表板 -->
+    <div class="card">
+        <div class="card-header">
+            <h2>🖥️ 現場監控儀表板</h2>
+            <div style="font-size:0.8rem; color:green">● 即時連線中</div>
+        </div>
+        
+        <div class="dashboard-stats">
+            <div class="stat-box">
+                <div class="stat-number" id="waitingCount">-</div>
+                <div class="stat-label">等待人數</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-number" id="calledCount">-</div>
+                <div class="stat-label">已服務</div>
+            </div>
+        </div>
+
+        <div class="queue-list" id="queueList">
+            <div style="text-align:center; padding:20px; color:#999">載入中...</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 👇👇👇 請換成你的 API 網址 👇👇👇
+    const API_BASE_URL = "https://q9pucyj8ck.execute-api.us-east-1.amazonaws.com/dev";
+    const STORE_ID = "store_101";
+
+    // --- 顧客功能 ---
+    async function takeTicket() {
+        const userId = document.getElementById('userId').value;
+        const resultDiv = document.getElementById('userResult');
+        
+        if(!userId) return alert("請輸入名字");
+        
+        resultDiv.style.display = 'block';
+        resultDiv.innerHTML = "計算中...";
+
+        try {
+            const res = await fetch(`${API_BASE_URL}/tickets`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ storeId: STORE_ID, userId })
+            });
+            const data = await res.json();
+            
+            if(res.ok) {
+                resultDiv.innerHTML = `
+                    <div style="font-size:2rem; font-weight:bold">${data.ticketId}</div>
+                    <div>前方還有 ${data.waitingAhead} 人</div>
+                    <div class="eta-display">🕒 預估等待時間：${data.estimatedWaitTime}</div>
+                `;
+                refreshDashboard(); // 取號後立刻更新右邊
+            }
+        } catch(e) { alert("連線錯誤"); }
+    }
+
+    // --- 管理員儀表板功能 ---
+    async function refreshDashboard() {
+        try {
+            // 呼叫我們剛剛新寫的 GET API
+            const res = await fetch(`${API_BASE_URL}/status?storeId=${STORE_ID}`);
+            const data = await res.json();
+
+            // 更新數字
+            document.getElementById('waitingCount').innerText = data.waitingCount;
+            document.getElementById('calledCount').innerText = data.calledCount;
+
+            // 更新列表
+            const listDiv = document.getElementById('queueList');
+            if(data.waitingList.length === 0) {
+                listDiv.innerHTML = '<div style="text-align:center; padding:20px; color:#999">目前無人等待 ☕️</div>';
+                return;
+            }
+
+            // 產生列表 HTML
+            listDiv.innerHTML = data.waitingList.map(item => `
+                <div class="queue-item">
+                    <div class="q-info">
+                        <strong>${item.ticketId}</strong>
+                        <small>${item.userId} (ETA: ${item.eta} min)</small>
+                    </div>
+                    <button class="btn-call" onclick="callTicket('${item.ticketId}')">
+                        📢 叫號
+                    </button>
+                </div>
+            `).join('');
+
+        } catch(e) { console.error("監控連線失敗", e); }
+    }
+
+    // 叫號功能
+    async function callTicket(ticketId) {
+        if(!confirm(`確定要呼叫 ${ticketId} 嗎？`)) return;
+        
+        try {
+            await fetch(`${API_BASE_URL}/call`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ storeId: STORE_ID, ticketId })
+            });
+            alert(`已通知 ${ticketId} 前往櫃台！`);
+            refreshDashboard(); // 叫號後立刻更新列表
+        } catch(e) { alert("呼叫失敗"); }
+    }
+
+    // 啟動自動更新 (每 3 秒刷新一次儀表板)
+    setInterval(refreshDashboard, 3000);
+    refreshDashboard();
+</script>
+
+</body>
+</html>
