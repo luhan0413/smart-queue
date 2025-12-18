@@ -1,0 +1,11 @@
+{
+  "name": "smart-queue-lambda",
+  "version": "1.0.0",
+  "description": "Lambda functions for Smart Queue with X-Ray tracing",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.645.0",
+    "@aws-sdk/lib-dynamodb": "^3.645.0",
+    "@aws-sdk/client-sns": "^3.645.0",
+    "aws-xray-sdk-core": "^3.5.3"
+  }
+}
