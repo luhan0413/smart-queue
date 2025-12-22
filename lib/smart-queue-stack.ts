@@ -7,6 +7,7 @@ import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cloudwatch_actions from 'aws-cdk-lib/aws-cloudwatch-actions';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as codebuild from 'aws-cdk-lib/aws-codebuild';
 import * as codepipeline from 'aws-cdk-lib/aws-codepipeline';
 import * as codepipeline_actions from 'aws-cdk-lib/aws-codepipeline-actions';
@@ -23,11 +24,7 @@ export class SmartQueueStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    // 2. 通知系統 (SNS Topic) - 加分項核心！
-    const topic = new sns.Topic(this, 'QueueNotificationTopic', { displayName: 'SmartQueue Notification' });
-    topic.addSubscription(new subs.EmailSubscription('ivy930413@gmail.com')); // ★ 請確認你的 Email ★
-
-    // 3. Lambda A: 取號 (原本的，加上 ETA 計算)
+    // 2. Lambda A: 取號 (原本的，加上 ETA 計算)
     const bookQueueFunction = new lambda.Function(this, 'BookQueueFunction', {
       runtime: lambda.Runtime.NODEJS_20_X,
       handler: 'index.handler',
@@ -36,16 +33,19 @@ export class SmartQueueStack extends cdk.Stack {
       tracing: lambda.Tracing.ACTIVE, // 啟用 X-Ray 追蹤
     });
 
-    // 4. Lambda B: 叫號
+    // 3. Lambda B: 叫號
     const advanceQueueFunction = new lambda.Function(this, 'AdvanceQueueFunction', {
       runtime: lambda.Runtime.NODEJS_20_X,
       handler: 'advance.handler',
       code: lambda.Code.fromAsset('lambda'),
-      environment: { TABLE_NAME: table.tableName, TOPIC_ARN: topic.topicArn },
+      environment: {
+        TABLE_NAME: table.tableName,
+        FROM_EMAIL: 'ivy930413@gmail.com', // 可改為已驗證的 SES 寄件信箱
+      },
       tracing: lambda.Tracing.ACTIVE, // 啟用 X-Ray 追蹤
     });
 
-    // 5. Lambda C: 查詢狀態 (新增，給儀表板用)
+    // 4. Lambda C: 查詢狀態 (新增，給儀表板用)
     const getStatusFunction = new lambda.Function(this, 'GetStatusFunction', {
       runtime: lambda.Runtime.NODEJS_20_X,
       handler: 'get-status.handler',
@@ -59,10 +59,13 @@ export class SmartQueueStack extends cdk.Stack {
     table.grantReadWriteData(advanceQueueFunction);
     table.grantReadData(getStatusFunction); // 讓 getStatus 也能讀取
 
-    // 權限設定 (讓 Lambda 可以發 SNS)
-    topic.grantPublish(advanceQueueFunction);
+    // 權限設定 (讓 Lambda 可以發送 Email via SES)
+    advanceQueueFunction.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['ses:SendEmail', 'ses:SendRawEmail'],
+      resources: ['*'],
+    }));
 
-    // 6. API Gateway (啟用 X-Ray 追蹤)
+    // 5. API Gateway (啟用 X-Ray 追蹤)
     const api = new apigateway.RestApi(this, 'SmartQueueApi', {
       restApiName: 'Smart Queue Service',
       deployOptions: { 
@@ -86,7 +89,7 @@ export class SmartQueueStack extends cdk.Stack {
     const status = api.root.addResource('status');
     status.addMethod('GET', new apigateway.LambdaIntegration(getStatusFunction));
 
-    // 7. CloudWatch Alarms (監控告警)
+    // 6. CloudWatch Alarms (監控告警)
     
     // SNS Topic for Alarms
     const alarmTopic = new sns.Topic(this, 'AlarmTopic', {
