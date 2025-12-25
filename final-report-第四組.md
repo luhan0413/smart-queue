@@ -1,8 +1,15 @@
 # Smart Queue 專案說明
 
 ## 1. 專題簡介與問題定義
-- 解決門市排隊與叫號通知的痛點，提供線上取號、叫號通知、狀態查詢。
-- 需求：可擴展、低維運、可觀測（Logs/Metrics/Alarms）、支援非同步通知。
+- 簡介：Smart Queue 是一個基於 AWS 無伺服器架構的智能排隊管理系統，用於解決現場排隊的信息不透明問題。
+- 問題定義：
+  1. 現場排隊資訊不透明
+
+  2. 使用者無法掌握等待時間
+
+  3. 管理端缺乏即時人流控管能力
+
+  4. 適用場域：餐廳、醫院、政府機關
 
 ## 2. 系統架構與服務選型理由
 
@@ -15,31 +22,30 @@ API Gateway (REST API) ──[X-Ray 追蹤]──
 Lambda Functions:
   • BookQueueFunction (取號)    ──┐
   • AdvanceQueueFunction (叫號) ──┤──[X-Ray 追蹤]── DynamoDB (QueueTable)
-  • GetStatusFunction (查詢)    ──┘                      ↑ On-Demand 計費 💰
+  • GetStatusFunction (查詢)    ──┘                      ↑ 
   ↓ (非同步通知)                                         (維運考量)
 SNS (QueueNotificationTopic) ── Email 通知
-  │  ↑ 實作後調整：選用 SNS 而非 SQS 🔄
-  │    (成本 💰 + 維運 🛠️ 考量)
+  │  
   │
-  └── CloudWatch Alarms ──[告警]── SNS (AlarmTopic) ── ivy930413@gmail.com
+  └── CloudWatch Alarms ──[告警]── SNS (AlarmTopic) ── Email
 ```
 
 **圖例說明：**
-- 🔄 **實作後調整**：原提案可能包含 SQS/EventBridge，實作後簡化為 SNS
-- 💰 **成本考量**：DynamoDB On-Demand、SNS 免費額度、Lambda 按需計費
-- 🛠️ **維運考量**：無需管理 EC2/伺服器、SQS 佇列，降低營運複雜度
-- ⚡ **效能考量**：非同步通知設計、X-Ray 追蹤效能瓶頸
+-  **實作後調整**：原提案可能包含 SQS/EventBridge，實作後簡化為 SNS
+-  **成本考量**：DynamoDB On-Demand、SNS 免費額度、Lambda 按需計費
+-  **維運考量**：無需管理 EC2/伺服器、SQS 佇列，降低營運複雜度
+-  **效能考量**：非同步通知設計、X-Ray 追蹤效能瓶頸
 
 ### 服務選型理由與流向標註
 
-#### **API Gateway** ✅ 本課程教學內容
+#### **API Gateway**
 - 提供 REST 入口，內建 CORS 與 X-Ray
 - **同步流向**：接收 HTTP 請求 → 同步呼叫 Lambda
 - **設計考量**：
   - 🛠️ **維運**：Managed Service，無需管理伺服器
   - ⚡ **效能**：內建節流（Throttling）與快取，防止濫用
 
-#### **Lambda** (3 個函數) ✅ 本課程教學內容
+#### **Lambda** (3 個函數) 
 - 無伺服器運算，彈性擴展，省運維
 - **同步流向**：處理業務邏輯 → 讀寫 DynamoDB
 - **非同步流向**：叫號成功後 → 發送 SNS 通知
@@ -48,29 +54,29 @@ SNS (QueueNotificationTopic) ── Email 通知
   - 🛠️ **維運**：自動擴展，無需管理容量規劃
   - ⚡ **效能**：冷啟動問題已知，但本專案請求頻率低，影響有限
 
-#### **DynamoDB** ✅ 本課程教學內容
+#### **DynamoDB** 
 - NoSQL，按需計費（On-Demand），低延遲
 - 主鍵設計：`storeId` (Partition Key) + `ticketId` (Sort Key)
 - **同步流向**：Lambda 同步讀寫操作
 - **設計考量**：
-  - 💰 **成本**：On-Demand 模式，依實際讀寫計費（vs. Provisioned 需預估容量）
-  - 🔄 **實作後調整**：原考慮 RDS，但 NoSQL 更適合 Key-Value 查詢模式
-  - ⚡ **效能**：單位數毫秒延遲，適合高頻查詢
+  -  **成本**：On-Demand 模式，依實際讀寫計費（vs. Provisioned 需預估容量）
+  -  **實作後調整**：原考慮 RDS，但 NoSQL 更適合 Key-Value 查詢模式
+  -  **效能**：單位數毫秒延遲，適合高頻查詢
 
-#### **SNS** (2 個 Topic) ✅ 本課程教學內容
+#### **SNS** (2 個 Topic) 
 
 #### 為何沒有實作這些服務？(實作後調整決策)
 
 1. **SQS** 🔄
    - **提案階段**：可能規劃用於訊息佇列
    - **實作調整**：改用 SNS 直接通知
-   - **理由**：💰 成本（SNS 免費額度高） + 🛠️ 維運（無需管理佇列）
+   - **理由**： 成本（SNS 免費額度高） +  維運（無需管理佇列）
    - **何時需要**：高可靠性需求（訊息重試、Dead Letter Queue）
 
 2. **EventBridge** 🔄
    - **提案階段**：事件驅動架構
    - **實作調整**：簡化為 SNS 通知
-   - **理由**：🛠️ 維運（降低系統複雜度） + ⚡ 效能（直接通知更快）
+   - **理由**： 維運（降低系統複雜度） +  效能（直接通知更快）
    - **何時需要**：複雜事件路由（如「逾時未到」觸發清理）
 
 3. **S3 / CloudFront**
@@ -81,25 +87,25 @@ SNS (QueueNotificationTopic) ── Email 通知
 4. **Cognito**
    - **提案階段**：可能未明確要求
    - **實作調整**：跳過使用者認證，專注核心功能驗證
-   - **理由**：🛠️ 維運（快速驗證 MVP） + 💰 成本（減少開發時間）
+   - **理由**： 維運（快速驗證 MVP） +  成本（減少開發時間）
    - **何時需要**：生產環境上線前（防止 API 濫用）
-  - 🔄 **實作後調整**：原提案可能包含 SQS，但選擇 SNS 直接通知
-  - 💰 **成本**：前 100 萬次發布免費，Email 通知無額外費用
-  - 🛠️ **維運**：無需管理佇列生命週期，訂閱即用
-  - ⚡ **效能**：Pub/Sub 模式，Lambda 不等待郵件送達
+  -  **實作後調整**：原提案可能包含 SQS，但選擇 SNS 直接通知
+  -  **成本**：前 100 萬次發布免費，Email 通知無額外費用
+  -  **維運**：無需管理佇列生命週期，訂閱即用
+  -  **效能**：Pub/Sub 模式，Lambda 不等待郵件送達
 
-#### **CloudWatch + X-Ray** ✅ 本課程教學內容
+#### **CloudWatch + X-Ray** 
 - CloudWatch：Logs/Metrics/Alarms 統一觀測
 - X-Ray：端到端分散式追蹤（API Gateway → Lambda → DynamoDB）
 - **設計考量**：
-  - ⚡ **效能**：X-Ray 追蹤可視化瓶頸（如 DynamoDB 查詢慢）
-  - 🛠️ **維運**：Alarms 自動告警，減少人工監控
+  -  **效能**：X-Ray 追蹤可視化瓶頸（如 DynamoDB 查詢慢）
+  -  **維運**：Alarms 自動告警，減少人工監控
 
-#### **CodePipeline + CodeBuild + GitHub Actions** ✅ 本課程教學內容
+#### **CodePipeline + CodeBuild + GitHub Actions** 
 - 自動化 CI/CD：GitHub 提交 → CodePipeline → CodeBuild → CloudFormation 部署
 - **設計考量**：
-  - 🛠️ **維運**：自動化部署，減少人為錯誤
-  - 💰 **成本**：CodeBuild 按構建分鐘計費，每月 100 分鐘免費
+  -  **維運**：自動化部署，減少人為錯誤
+  -  **成本**：CodeBuild 按構建分鐘計費，每月 100 分鐘免費
 
 ### 未實作但可擴充的服務（課程外）
 - **SQS**：可作為 SNS 訂閱者，確保通知可重試且不丟失
@@ -182,7 +188,7 @@ INFO SNS published to arn:aws:sns:... MessageId=abc-123
   - API 4xx > 10（2 個評估期）
   - API Latency > 1s（2 個評估期）
   - DynamoDB Throttle > 10（1 個評估期）
-  - 告警透過 SNS 通知 `ivy930413@gmail.com`（需確認訂閱）。
+  - 告警透過 SNS 通知 `Email`（需確認訂閱過的Email）。
 
 ## 6. 安全性與 IAM 設計原則
 
@@ -195,7 +201,7 @@ INFO SNS published to arn:aws:sns:... MessageId=abc-123
 - **安全風險**：無法防止 API 濫用
 
 #### 生產環境改進方案
-- **Cognito User Pool** ✅ 推薦（前 50,000 MAU 免費）
+- **Cognito User Pool** （前 50,000 MAU 免費）
 - **Lambda Authorizer**：自訂驗證邏輯（成本 $0.20 / 百萬次）
 
 ### B. IAM 最小權限原則（現況實作）
@@ -204,8 +210,8 @@ BookQueueFunction:  dynamodb:GetItem, PutItem, Query → QueueTable
 AdvanceQueueFunction: dynamodb:UpdateItem, Query + sns:Publish
 GetStatusFunction: dynamodb:Query, Scan → QueueTable
 ```
-- ✅ 無 `*` 萬能權限，限制資源 ARN
-- ✅ CDK 自動生成最小權限 IAM Policy
+-  無 `*` 萬能權限，限制資源 ARN
+-  CDK 自動生成最小權限 IAM Policy
 
 ### C. 錯誤處理與容錯
 
@@ -276,7 +282,7 @@ GetStatusFunction: dynamodb:Query, Scan → QueueTable
 - 吞吐：預設 10,000 req/s（本專案遠低於）
 - Payload：最大 10 MB（本專案 < 1 KB）
 
-#### 成本紅區⚠️
+#### 成本
 - CloudWatch Logs：高頻日誌可能月 $50+（已設定 1 年保留）
 - X-Ray 超額：高並發可能月 $50+
 - DynamoDB 儲存：累積 1M tickets 年 $500+
@@ -284,27 +290,88 @@ GetStatusFunction: dynamodb:Query, Scan → QueueTable
 ### D. 工程成熟度：未來改進方向
 
 #### 短期（1-3 個月）- 達到生產就緒
-- ✅ 加 **Cognito**（防止 API 濫用）
-- ✅ 改 **SNS + SQS + Lambda Consumer**（訊息可靠性）
-- ✅ 配置 **API Gateway throttle** + **API Key**
-- ✅ **CloudWatch Logs** 設定 90 天保留
+- 加 **Cognito**（防止 API 濫用）
+- 改 **SNS + SQS + Lambda Consumer**（訊息可靠性）
+-  配置 **API Gateway throttle** + **API Key**
+-  **CloudWatch Logs** 設定 90 天保留
 
 #### 中期（3-6 個月）- 提升用戶體驗
-- ✅ 前端 **Web UI**（S3 + CloudFront）
-- ✅ 短信通知（AWS SNS SMS）
-- ✅ 資料分析匯出（S3 + Athena）
-- ✅ **RDS 備份**（每日自動備份，7 日保留）
+-  前端 **Web UI**（S3 + CloudFront）
+-  短信通知（AWS SNS SMS）
+-  資料分析匯出（S3 + Athena）
+-  **RDS 備份**（每日自動備份，7 日保留）
 
 #### 長期（6-12 個月）- 企業級服務
-- ✅ 多區域部署（US-EAST-1 + EU-WEST-1 + APAC）
-- ✅ 機器學習預測（SageMaker 預測排隊時間）
-- ✅ 實時儀表板（QuickSight BI）
-- ✅ 行動 App（iOS/Android + API Gateway + Cognito）
-- ✅ SLA 保證：99.95% availability + 5 分鐘 RTO
+-  多區域部署（US-EAST-1 + EU-WEST-1 + APAC）
+-  機器學習預測（SageMaker 預測排隊時間）
+-  實時儀表板（QuickSight BI）
+-  行動 App（iOS/Android + API Gateway + Cognito）
+-  SLA 保證：99.95% availability + 5 分鐘 RTO
 
 ## 8. 個人分工說明
-- 架構設計與基礎設施：CDK Stack（API Gateway、Lambda、DynamoDB、SNS、Alarms、Pipeline）。
-- 程式實作：取號/叫號/查詢 Lambda，X-Ray 追蹤接入。
-- CI/CD：GitHub Actions（build/test/synth）、CodePipeline + CodeBuild（自動部署）。
-- Observability：CloudWatch Logs/Metrics/Alarms，X-Ray 端到端追蹤。
-- 文件與部署指南：README、DEPLOYMENT、QUICK_START。
+
+### 8.1 Code 撰寫分工（依模組）
+
+#### **呂依涵** - 核心 Lambda Functions 與業務邏輯
+- **負責模組**
+  - `BookQueueFunction`（取號服務）：核心取號邏輯、DynamoDB 寫入、ETA 計算
+  - `AdvanceQueueFunction`（叫號服務）：狀態更新、SNS 發布通知
+  - 錯誤處理與 CloudWatch Logs 日誌記錄
+- **交付物**
+  - [lambda/index.js](lambda/index.js) - 完整業務邏輯實現
+  - CloudWatch Logs 整合（storeId、ticketId、status 追蹤）
+  - 非同步流程驗證（取號 → 叫號 → 通知）
+
+#### **余映陶** - DynamoDB 設計、查詢邏輯與資料建模
+- **負責模組**
+  - DynamoDB 表結構設計（Partition Key/Sort Key）
+  - `GetStatusFunction`（查詢服務）：Query / Scan 邏輯最佳化
+  - 資料一致性與索引設計
+  - DynamoDB 成本最佳化（On-Demand 計費分析）
+- **交付物**
+  - [lib/smart-queue-stack.ts](lib/smart-queue-stack.ts) 中的 DynamoDB 表定義
+  - Query 效能測試（驗證單位數毫秒延遲）
+  - 文件：DynamoDB Item Schema 說明
+
+#### **高宜嫻** - AWS CDK 基礎設施代碼與部署配置
+- **負責模組**
+  - AWS CDK Stack 整體結構([lib/smart-queue-stack.ts](lib/smart-queue-stack.ts))
+  - API Gateway 定義與 REST 端點設定（/tickets、/call、/status）
+  - Lambda Layers、環境變數、超時配置
+  - IAM 角色與最小權限原則實現
+- **交付物**
+  - 完整 CDK TypeScript 代碼
+  - CloudFormation 自動生成配置
+  - 部署流程驗證（CDK deploy）
+
+#### **林芷瑄** - SNS 通知系統、CloudWatch 監控與 X-Ray 追蹤
+- **負責模組**
+  - SNS Topic 與 Email 訂閱設定
+  - CloudWatch Logs、Metrics、Alarms 配置
+  - X-Ray 分散式追蹤集成（API Gateway → Lambda → DynamoDB）
+  - Observability 儀表板設計
+- **交付物**
+  - SNS 通知流程測試與驗證
+  - CloudWatch Alarms 告警規則（Lambda 錯誤、API 延遲、DynamoDB 限流）
+  - X-Ray Service Map 視覺化文件
+
+#### **陳玟羽** - 單元測試、整合測試與部署自動化
+- **負責模組**
+  - Jest 單元測試框架([test/smart-queue.test.ts](test/smart-queue.test.ts))
+  - Lambda Functions 單元測試（業務邏輯驗證）
+  - DynamoDB 模擬測試（DynamoDB Local）
+  - CI/CD 流程（CodePipeline + CodeBuild）
+  - GitHub Actions 自動部署配置
+- **交付物**
+  - [jest.config.js](jest.config.js) 配置
+  - 測試覆蓋率報告（目標 > 80%）
+  - [buildspec.yml](buildspec.yml) CI/CD 構建規則
+
+### 8.2 簡報分工
+- **p.2-p.6** - 林芷瑄
+- **p.7-p.23** - 呂依涵
+- **p.24-p.26** - 陳玟羽
+- **p.27-p.32** - 余映陶
+- **p.33-p.38** - 高宜嫻
+
+---
